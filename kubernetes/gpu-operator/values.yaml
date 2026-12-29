@@ -1,0 +1,98 @@
+# ==============================================================================
+# NVIDIA GPU Operator Helm Values (Split-Ownership Mode for EKS AL2023 NVIDIA AMI)
+# ==============================================================================
+# Default mode targets AWS EKS managed node group using AMI:
+#   AL2023_x86_64_NVIDIA
+#
+# Because AL2023_x86_64_NVIDIA pre-installs the NVIDIA kernel driver and
+# Container Toolkit on the host OS, we disable driver & toolkit containers to
+# prevent ownership conflicts. To run in full Operator-managed mode on a plain
+# AMI (AL2023_x86_64_STANDARD), layer values-driver-container.yaml on top:
+#
+#   helm upgrade --install gpu-operator nvidia/gpu-operator \
+#     -n gpu-operator -f values.yaml -f values-driver-container.yaml
+
+operator:
+  defaultRuntime: containerd
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+
+# Ensure GPU Operator DaemonSets land on tainted GPU nodes
+daemonsets:
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+    - key: nvidia.com/gpu
+      value: present
+      effect: NoSchedule
+
+# Node Feature Discovery (NFD) labels PCI vendor/device attributes (0x10de)
+nfd:
+  enabled: true
+
+node-feature-discovery:
+  worker:
+    tolerations:
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+      - key: CriticalAddonsOnly
+        operator: Exists
+
+# Pre-installed on AL2023_x86_64_NVIDIA AMI (override with values-driver-container.yaml)
+driver:
+  enabled: false
+
+toolkit:
+  enabled: false
+
+# Device Plugin with 4x GPU Time-Slicing ConfigMap
+devicePlugin:
+  enabled: true
+  config:
+    create: false
+    name: time-slicing-config
+    default: any
+
+# GPU Feature Discovery adds granular labels (e.g., nvidia.com/gpu.product, memory)
+gfd:
+  enabled: true
+
+# A10G (GA102) and T4 (TU104) do NOT support hardware MIG.
+# Set migManager.enabled: true when running on A100/H100/B200 nodes.
+migManager:
+  enabled: false
+
+mig:
+  strategy: single
+
+# DCGM standalone daemon (embedded inside dcgm-exporter by default)
+dcgm:
+  enabled: false
+
+# DCGM Exporter exposing custom profiling + XID/ECC counters on :9400/metrics
+dcgmExporter:
+  enabled: true
+  config:
+    name: dcgm-custom-metrics
+  env:
+    - name: DCGM_EXPORTER_LISTEN
+      value: ":9400"
+    - name: DCGM_EXPORTER_KUBERNETES
+      value: "true"
+    - name: DCGM_EXPORTER_COLLECTORS
+      value: /etc/dcgm-exporter/dcgm-metrics.csv
+    - name: KUBERNETES_VIRTUAL_GPUS
+      value: "true"
+  # Managed explicitly in kubernetes/monitoring/dcgm-servicemonitor.yaml
+  serviceMonitor:
+    enabled: false
+
+validator:
+  plugin:
+    env:
+      - name: WITH_WORKLOAD
+        value: "false"

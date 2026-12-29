@@ -1,0 +1,108 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: nvidia-gpu-platform-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/part-of: gpu-k8s-reference-arch
+spec:
+  groups:
+    - name: nvidia-gpu-hardware-and-thermals
+      interval: 15s
+      rules:
+        - alert: GpuHighTemperatureWarning
+          expr: DCGM_FI_DEV_GPU_TEMP > 80
+          for: 5m
+          labels:
+            severity: warning
+            component: gpu-hardware
+          annotations:
+            summary: "High GPU temperature on {{ $labels.Hostname }} (GPU {{ $labels.gpu }})"
+            description: "GPU {{ $labels.gpu }} ({{ $labels.modelName }}) on node {{ $labels.Hostname }} has been above 80°C for 5m (current: {{ $value }}°C)."
+            runbook_url: "docs/runbook-gpu-triage.md#2-hardware-xid-errors--uncorrectable-ecc-errors"
+
+        - alert: GpuCriticalTemperature
+          expr: DCGM_FI_DEV_GPU_TEMP > 85
+          for: 2m
+          labels:
+            severity: critical
+            component: gpu-hardware
+          annotations:
+            summary: "Critical GPU temperature on {{ $labels.Hostname }} (GPU {{ $labels.gpu }})"
+            description: "GPU {{ $labels.gpu }} ({{ $labels.modelName }}) on node {{ $labels.Hostname }} exceeded 85°C (current: {{ $value }}°C). Thermal throttling or shutdown imminent."
+            runbook_url: "docs/runbook-gpu-triage.md#2-hardware-xid-errors--uncorrectable-ecc-errors"
+
+        - alert: GpuThermalOrPowerThrottling
+          expr: DCGM_FI_DEV_CLOCK_THROTTLE_REASONS > 0
+          for: 5m
+          labels:
+            severity: warning
+            component: gpu-hardware
+          annotations:
+            summary: "GPU clock throttling detected on {{ $labels.Hostname }} (GPU {{ $labels.gpu }})"
+            description: "DCGM reports non-zero clock throttle reason bitmask ({{ $value }}) on {{ $labels.Hostname }} GPU {{ $labels.gpu }}."
+            runbook_url: "docs/runbook-gpu-triage.md#2-hardware-xid-errors--uncorrectable-ecc-errors"
+
+        - alert: GpuHardwareXidError
+          expr: DCGM_FI_DEV_XID_ERRORS > 0
+          for: 0m
+          labels:
+            severity: critical
+            component: gpu-hardware
+          annotations:
+            summary: "NVIDIA XID error {{ $value }} on {{ $labels.Hostname }} (GPU {{ $labels.gpu }})"
+            description: "GPU {{ $labels.gpu }} on {{ $labels.Hostname }} emitted XID error code {{ $value }}. Inspect kernel logs and classify whether the fault is recoverable or requires EC2 replacement."
+            runbook_url: "docs/runbook-gpu-triage.md#2-hardware-xid-errors--uncorrectable-ecc-errors"
+
+        - alert: GpuEccDoubleBitUncorrectableError
+          expr: increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[5m]) > 0
+          for: 0m
+          labels:
+            severity: critical
+            component: gpu-hardware
+          annotations:
+            summary: "Uncorrectable double-bit ECC error on {{ $labels.Hostname }} (GPU {{ $labels.gpu }})"
+            description: "Detected {{ $value }} new volatile double-bit ECC error(s) in the last 5m on {{ $labels.Hostname }} GPU {{ $labels.gpu }}. Cordon, drain, and replace node."
+            runbook_url: "docs/runbook-gpu-triage.md#2-hardware-xid-errors--uncorrectable-ecc-errors"
+
+    - name: nvidia-gpu-utilization-and-cost
+      interval: 30s
+      rules:
+        # DCGM_FI_PROF_GR_ENGINE_ACTIVE is a ratio in [0.0, 1.0].
+        # < 0.10 represents < 10% SM/graphics engine activity on an allocated GPU.
+        - alert: GpuIdleAllocatedCostWaste
+          expr: avg_over_time(DCGM_FI_PROF_GR_ENGINE_ACTIVE{exported_pod!=""}[15m]) < 0.10
+          for: 15m
+          labels:
+            severity: warning
+            component: gpu-finops
+          annotations:
+            summary: "Idle allocated GPU held by {{ $labels.exported_namespace }}/{{ $labels.exported_pod }}"
+            description: "Pod {{ $labels.exported_namespace }}/{{ $labels.exported_pod }} on {{ $labels.Hostname }} GPU {{ $labels.gpu }} averaged {{ $value | humanizePercentage }} GR engine activity over the last 15m (< 10% threshold)."
+            runbook_url: "docs/runbook-gpu-triage.md#5-idle-gpu-cost-waste--profiling-bottlenecks"
+
+        - alert: GpuMemoryHighUtilizationOomRisk
+          expr: (DCGM_FI_DEV_FB_USED / (DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE)) > 0.90
+          for: 5m
+          labels:
+            severity: warning
+            component: gpu-memory
+          annotations:
+            summary: "GPU VRAM > 90% on {{ $labels.Hostname }} (GPU {{ $labels.gpu }})"
+            description: "Framebuffer memory utilization is {{ $value | humanizePercentage }} on {{ $labels.Hostname }} GPU {{ $labels.gpu }}. High OOM risk, especially under time-slicing."
+            runbook_url: "docs/runbook-gpu-triage.md#4-gpu-oom-under-time-slicing"
+
+    - name: nvidia-gpu-observability-health
+      interval: 30s
+      rules:
+        - alert: DcgmExporterDown
+          expr: up{job=~".*dcgm-exporter.*"} == 0
+          for: 3m
+          labels:
+            severity: critical
+            component: gpu-observability
+          annotations:
+            summary: "DCGM Exporter scrape target down on {{ $labels.instance }}"
+            description: "Prometheus cannot scrape DCGM Exporter ({{ $labels.job }} / {{ $labels.instance }}) for 3m. GPU telemetry and XID alerting are blind."
+            runbook_url: "docs/runbook-gpu-triage.md#3-nvidia-device-plugin--time-slicing-failures"

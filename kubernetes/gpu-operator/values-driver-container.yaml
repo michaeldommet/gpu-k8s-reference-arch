@@ -1,0 +1,19 @@
+# ==============================================================================
+# Override: GPU Operator Full-Stack Driver Container Mode
+# ==============================================================================
+# Use ONLY when GPU nodes run a standard non-GPU AMI (e.g., AL2023_x86_64_STANDARD
+# or Ubuntu) WITHOUT pre-installed host NVIDIA drivers.
+#
+# Usage:
+#   helm upgrade --install gpu-operator nvidia/gpu-operator \
+#     -n gpu-operator -f values.yaml -f values-driver-container.yaml
+
+driver:
+  enabled: true
+  # Pin a specific branch when enforcing cluster-wide CUDA compatibility:
+  # version: "550.90.07"
+  rdma:
+    enabled: false
+
+toolkit:
+  enabled: true

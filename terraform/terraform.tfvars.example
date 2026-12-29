@@ -1,0 +1,40 @@
+# Copy to terraform.tfvars (gitignored) and customize as needed.
+
+aws_region         = "us-east-1"
+cluster_name       = "gpu-platform-eks"
+kubernetes_version = "1.32"
+
+# Restrict EKS public endpoint to your workstation IP in real deployments:
+# endpoint_public_access_cidrs = ["203.0.113.10/32"]
+
+# System CPU node group
+system_instance_types = ["t3.medium"]
+system_desired_size   = 2
+
+# ------------------------------------------------------------------------------
+# GPU Profile A (Default): 1x NVIDIA A10G (24 GiB VRAM) - Best for vLLM & profiling
+# ------------------------------------------------------------------------------
+gpu_instance_types      = ["g5.2xlarge"]
+gpu_capacity_type       = "ON_DEMAND" # Switch to "SPOT" for ~60-70% savings
+gpu_ami_type            = "AL2023_x86_64_NVIDIA"
+gpu_desired_size        = 0 # Cost-safe default! Scale to 1 only while testing
+gpu_min_size            = 0
+gpu_max_size            = 2
+gpu_root_volume_size_gb = 100
+
+# ------------------------------------------------------------------------------
+# GPU Profile B (Lowest Cost): 1x NVIDIA T4 (16 GiB VRAM)
+# ------------------------------------------------------------------------------
+# gpu_instance_types = ["g4dn.xlarge"]
+# gpu_capacity_type  = "SPOT"
+
+# ------------------------------------------------------------------------------
+# GPU Profile C (GPU Operator Driver Container Mode)
+# Deploy with: make deploy-gpu-operator-driver-container
+# ------------------------------------------------------------------------------
+# gpu_ami_type = "AL2023_x86_64_STANDARD"
+
+tags = {
+  Environment = "weekend-lab"
+  Owner       = "solutions-architect"
+}

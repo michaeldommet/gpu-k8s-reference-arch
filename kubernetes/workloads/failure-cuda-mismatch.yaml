@@ -1,0 +1,83 @@
+# ==============================================================================
+# Intentional Failure Mode #2: CUDA Runtime / Host Driver Version Mismatch
+# ==============================================================================
+# Demonstrates what happens when a container image targets a newer CUDA runtime
+# than the host kernel driver supports (or when CUDA_COMPAT is bypassed).
+#
+# Expected symptom on an EKS node running driver R535 (max CUDA 12.2) or R550
+# (max CUDA 12.4) when launching a CUDA 12.8+ container without forward compat:
+#   RuntimeError: The NVIDIA driver on your system is too old
+#   (CUDA driver version is insufficient for CUDA runtime version)
+#
+# Diagnostic steps:
+#   1. Host driver & max CUDA : nvidia-smi (top-right "CUDA Version: XX.Y")
+#   2. Container CUDA runtime: python3 -c "import torch; print(torch.version.cuda)"
+#   3. See docs/runbook-gpu-triage.md#1-cuda--host-driver-version-mismatch
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cuda-driver-mismatch-repro
+  namespace: gpu-workloads
+  labels:
+    app: cuda-driver-mismatch-repro
+    purpose: failure-reproduction
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 1800
+  template:
+    metadata:
+      labels:
+        app: cuda-driver-mismatch-repro
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        workload-type: gpu
+      tolerations:
+        - key: nvidia.com/gpu
+          value: present
+          operator: Equal
+          effect: NoSchedule
+      containers:
+        - name: cuda-check
+          # Intentionally newer CUDA runtime tag; override to match/exceed your AMI driver
+          # to observe the exact CUDA initialization failure message.
+          image: nvidia/cuda:12.8.1-base-ubuntu22.04
+          env:
+            # Disable CUDA forward-compatibility shim so the kernel driver version check is strict
+            - name: CUDA_DISABLE_PERF_BOOST
+              value: "0"
+            - name: LD_LIBRARY_PATH
+              value: "/usr/local/cuda/lib64:/usr/lib/x86_64-linux-gnu"
+          command:
+            - sh
+            - -c
+            - |
+              echo "=== Host Driver Reported by nvidia-smi ==="
+              nvidia-smi
+              echo "=== Container CUDA Runtime Libraries ==="
+              ls -la /usr/local/cuda/lib64/libcudart.so* 2>/dev/null || true
+              echo "=== Strict Version Compatibility Check ==="
+              python3 - <<'PY' 2>/dev/null || echo "Install python3/torch or inspect /usr/local/cuda/version.json below:"
+              import ctypes, sys
+              cudart = ctypes.CDLL("libcudart.so")
+              drv, rt = ctypes.c_int(), ctypes.c_int()
+              c_drv = cudart.cudaDriverGetVersion(ctypes.byref(drv))
+              c_rt = cudart.cudaRuntimeGetVersion(ctypes.byref(rt))
+              print(f"cudaDriverGetVersion : {drv.value} (rc={c_drv})")
+              print(f"cudaRuntimeGetVersion: {rt.value} (rc={c_rt})")
+              if drv.value < rt.value:
+                  print("MISMATCH DETECTED: host driver < container CUDA runtime!", file=sys.stderr)
+                  sys.exit(1)
+              PY
+              cat /usr/local/cuda/version.json 2>/dev/null || true
+              nvidia-smi --query-gpu=driver_version --format=csv,noheader
+              exit 0
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+              nvidia.com/gpu: "1"

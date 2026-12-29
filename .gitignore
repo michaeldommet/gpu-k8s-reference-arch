@@ -1,0 +1,36 @@
+# Terraform state, caches, plans, and local overrides
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+terraform.tfvars
+*.auto.tfvars
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Kubernetes & Helm local artifacts
+kubeconfig*
+*.kubeconfig
+charts/*.tgz
+
+# GPU profiling outputs (Nsight Systems / PyTorch Profiler)
+*.nsys-rep
+*.qdrep
+*.sqlite
+*.pt.trace.json
+profiler-traces/
+
+# Local documentation screenshots (uncomment if committing curated screenshots)
+# docs/images/*.png
+
+# OS & editor files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~

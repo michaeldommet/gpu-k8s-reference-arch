@@ -1,0 +1,60 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: time-slicing-config
+  namespace: gpu-operator
+  labels:
+    app.kubernetes.io/part-of: gpu-k8s-reference-arch
+data:
+  # Default profile referenced by the GPU node label:
+  #   nvidia.com/device-plugin.config=any
+  # Splits 1 physical NVIDIA A10G (24 GiB VRAM) into 4 time-sliced replicas.
+  # WARNING: Time-slicing provides NO memory or fault isolation.
+  # See docs/ADR-001-gpu-sharing.md for trade-offs vs. MPS and MIG.
+  any: |-
+    version: v1
+    flags:
+      migStrategy: none
+    sharing:
+      timeSlicing:
+        renameByDefault: false
+        failRequestsGreaterThanOne: false
+        resources:
+          - name: nvidia.com/gpu
+            replicas: 4
+
+  a10g-4x: |-
+    version: v1
+    flags:
+      migStrategy: none
+    sharing:
+      timeSlicing:
+        renameByDefault: false
+        failRequestsGreaterThanOne: false
+        resources:
+          - name: nvidia.com/gpu
+            replicas: 4
+
+  a10g-2x: |-
+    version: v1
+    flags:
+      migStrategy: none
+    sharing:
+      timeSlicing:
+        renameByDefault: false
+        failRequestsGreaterThanOne: false
+        resources:
+          - name: nvidia.com/gpu
+            replicas: 2
+
+  t4-2x: |-
+    version: v1
+    flags:
+      migStrategy: none
+    sharing:
+      timeSlicing:
+        renameByDefault: false
+        failRequestsGreaterThanOne: false
+        resources:
+          - name: nvidia.com/gpu
+            replicas: 2

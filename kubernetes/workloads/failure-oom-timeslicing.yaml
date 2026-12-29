@@ -1,0 +1,73 @@
+# ==============================================================================
+# Intentional Failure Mode #1: CUDA OutOfMemoryError Under GPU Time-Slicing
+# ==============================================================================
+# Demonstrates the primary architectural caveat of GPU time-slicing:
+#   Both pods are scheduled onto the SAME physical A10G (24 GiB VRAM) because
+#   the device plugin advertises 4 virtual `nvidia.com/gpu` replicas.
+#   Each pod requests `nvidia.com/gpu: 1` and allocates 15 GiB VRAM.
+#   Combined demand = 30 GiB > 24 GiB physical VRAM -> Pod 2 crashes with OOM!
+#
+# Expected result:
+#   Pod 1: allocates 15 GiB and holds for 60s -> Succeeds
+#   Pod 2: RuntimeError / torch.OutOfMemoryError: CUDA out of memory
+#
+# Triage guide: docs/runbook-gpu-triage.md#4-gpu-oom-under-time-slicing
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: oom-timeslicing-repro
+  namespace: gpu-workloads
+  labels:
+    app: oom-timeslicing-repro
+    purpose: failure-reproduction
+spec:
+  parallelism: 2
+  completions: 2
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 1800
+  template:
+    metadata:
+      labels:
+        app: oom-timeslicing-repro
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        workload-type: gpu
+      tolerations:
+        - key: nvidia.com/gpu
+          value: present
+          operator: Equal
+          effect: NoSchedule
+      containers:
+        - name: allocator
+          image: nvcr.io/nvidia/pytorch:24.09-py3
+          command:
+            - python3
+            - -c
+            - |
+              import os, time, torch
+              gib = int(os.getenv("ALLOC_GIB", "15"))
+              hold = int(os.getenv("HOLD_SECONDS", "60"))
+              free_b, total_b = torch.cuda.mem_get_info()
+              print(f"Host={os.uname().nodename} | Free={free_b/1e9:.2f}GB / Total={total_b/1e9:.2f}GB", flush=True)
+              print(f"Attempting to allocate {gib} GiB of GPU VRAM...", flush=True)
+              num_elems = (gib * (1024 ** 3)) // 4  # float32 = 4 bytes
+              tensor = torch.empty(num_elems, dtype=torch.float32, device="cuda")
+              tensor.fill_(1.0)
+              torch.cuda.synchronize()
+              print(f"SUCCESS: allocated {gib} GiB. Holding for {hold}s...", flush=True)
+              time.sleep(hold)
+          env:
+            - name: ALLOC_GIB
+              value: "15"
+            - name: HOLD_SECONDS
+              value: "60"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "2Gi"
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "1"
+              memory: "4Gi"
+              nvidia.com/gpu: "1"

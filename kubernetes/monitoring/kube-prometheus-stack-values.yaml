@@ -1,0 +1,73 @@
+# ==============================================================================
+# kube-prometheus-stack Helm Values (Sized for t3.medium System Node Group)
+# ==============================================================================
+
+prometheus:
+  prometheusSpec:
+    # Discover ServiceMonitors and PrometheusRules in all namespaces regardless of release label
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    retention: 2d
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    nodeSelector:
+      workload-type: system
+    resources:
+      requests:
+        cpu: 250m
+        memory: 768Mi
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+
+grafana:
+  # Lab-only default; override with a Kubernetes Secret or --set in shared environments.
+  adminPassword: "gpu-admin-change-me"
+  nodeSelector:
+    workload-type: system
+  defaultDashboardsEnabled: true
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+      folderAnnotation: grafana_folder
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+alertmanager:
+  alertmanagerSpec:
+    nodeSelector:
+      workload-type: system
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
+
+prometheusOperator:
+  nodeSelector:
+    workload-type: system
+
+kube-state-metrics:
+  nodeSelector:
+    workload-type: system
+
+# Disable control-plane scrapers that are managed/inaccessible on Amazon EKS
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
